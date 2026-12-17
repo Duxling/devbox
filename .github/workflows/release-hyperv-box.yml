@@ -1,0 +1,124 @@
+name: Release Hyper-V Box
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: "Base Bento box distro"
+        required: true
+        type: choice
+        default: "ubuntu-24.04"
+        options:
+          - ubuntu-24.04
+          - debian-12
+      box_version:
+        description: "Optional box version (leave empty for latest Hyper-V version)"
+        required: false
+        type: string
+        default: ""
+      custom_box_url:
+        description: "Optional direct .box URL override (for post-HCP or custom mirrors)"
+        required: false
+        type: string
+        default: ""
+      release_tag:
+        description: "Optional GitHub Release tag (defaults to bento-<distro>-v<version>)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release-box:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve and download Hyper-V box
+        id: download
+        env:
+          DISTRO: ${{ inputs.distro }}
+          BOX_VERSION: ${{ inputs.box_version }}
+          CUSTOM_BOX_URL: ${{ inputs.custom_box_url }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$CUSTOM_BOX_URL" ]; then
+            DOWNLOAD_URL="$CUSTOM_BOX_URL"
+            RESOLVED_VERSION="${BOX_VERSION:-custom}"
+          else
+            API_URL="https://app.vagrantup.com/api/v2/box/bento/${DISTRO}"
+            METADATA_JSON="$(curl -fsSL "$API_URL")"
+
+            if [ -n "$BOX_VERSION" ]; then
+              RESOLVED_VERSION="$BOX_VERSION"
+              DOWNLOAD_URL="$(echo "$METADATA_JSON" | jq -r --arg v "$BOX_VERSION" '
+                .versions[]
+                | select(.version == $v)
+                | .providers[]
+                | select(.name == "hyperv")
+                | .download_url' | head -n 1)"
+            else
+              MATCH="$(echo "$METADATA_JSON" | jq -r '
+                [.versions[]
+                  | select(.providers[]?.name == "hyperv")
+                  | {
+                      version: .version,
+                      url: (.providers[] | select(.name == "hyperv") | .download_url)
+                    }
+                ][0] // empty')"
+              RESOLVED_VERSION="$(echo "$MATCH" | jq -r '.version // empty')"
+              DOWNLOAD_URL="$(echo "$MATCH" | jq -r '.url // empty')"
+            fi
+          fi
+
+          if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" = "null" ]; then
+            echo "ERROR: Could not resolve Hyper-V download URL for bento/${DISTRO} (version: ${BOX_VERSION:-latest})."
+            exit 1
+          fi
+
+          BOX_FILE="bento-${DISTRO}-hyperv-${RESOLVED_VERSION}.box"
+          TAG="${RELEASE_TAG:-bento-${DISTRO}-v${RESOLVED_VERSION}}"
+
+          echo "Downloading ${DOWNLOAD_URL} -> ${BOX_FILE}"
+          curl -fSL --retry 3 -o "$BOX_FILE" "$DOWNLOAD_URL"
+
+          SIZE_BYTES="$(stat -c%s "$BOX_FILE")"
+          MAX_BYTES=$((2 * 1024 * 1024 * 1024))
+          if [ "$SIZE_BYTES" -le 0 ] || [ "$SIZE_BYTES" -ge "$MAX_BYTES" ]; then
+            echo "ERROR: Box size (${SIZE_BYTES} bytes) is empty or exceeds GitHub Release 2 GiB limit."
+            exit 1
+          fi
+
+          sha256sum "$BOX_FILE" > SHA256SUMS
+
+          {
+            echo "box_file=${BOX_FILE}"
+            echo "release_tag=${TAG}"
+            echo "resolved_version=${RESOLVED_VERSION}"
+            echo "size_bytes=${SIZE_BYTES}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BOX_FILE: ${{ steps.download.outputs.box_file }}
+          TAG: ${{ steps.download.outputs.release_tag }}
+          DISTRO: ${{ inputs.distro }}
+          VERSION: ${{ steps.download.outputs.resolved_version }}
+          SIZE_BYTES: ${{ steps.download.outputs.size_bytes }}
+        run: |
+          set -euo pipefail
+          NOTES="Mirrored Hyper-V box for \`bento/${DISTRO}\` (version \`${VERSION}\`, ${SIZE_BYTES} bytes)."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$BOX_FILE" SHA256SUMS --clobber
+          else
+            gh release create "$TAG" "$BOX_FILE" SHA256SUMS \
+              --title "${DISTRO} Hyper-V (${VERSION})" \
+              --notes "$NOTES"
+          fi
