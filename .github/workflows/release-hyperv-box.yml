@@ -34,9 +34,6 @@ jobs:
   release-box:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Resolve and download Hyper-V box
         id: download
         env:
@@ -115,10 +112,11 @@ jobs:
           set -euo pipefail
           NOTES="Mirrored Hyper-V box for \`bento/${DISTRO}\` (version \`${VERSION}\`, ${SIZE_BYTES} bytes)."
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$BOX_FILE" SHA256SUMS --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$BOX_FILE" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
           else
             gh release create "$TAG" "$BOX_FILE" SHA256SUMS \
+              --repo "$GITHUB_REPOSITORY" \
               --title "${DISTRO} Hyper-V (${VERSION})" \
               --notes "$NOTES"
           fi
