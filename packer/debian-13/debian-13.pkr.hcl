@@ -55,16 +55,18 @@ build {
   sources = ["source.hyperv-iso.debian13"]
 
   provisioner "shell" {
+    execute_command = "echo 'vagrant' | {{ .Vars }} sudo -S -E bash '{{ .Path }}'"
     inline = [
       "set -euo pipefail",
-      "echo 'vagrant ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/vagrant >/dev/null",
-      "sudo chmod 0440 /etc/sudoers.d/vagrant",
+      "echo 'vagrant ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/vagrant",
+      "chmod 0440 /etc/sudoers.d/vagrant",
       "mkdir -p /home/vagrant/.ssh",
       "curl -fsSL https://raw.githubusercontent.com/hashicorp/vagrant/main/keys/vagrant.pub -o /home/vagrant/.ssh/authorized_keys",
       "chmod 700 /home/vagrant/.ssh && chmod 600 /home/vagrant/.ssh/authorized_keys",
-      "sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y hyperv-daemons",
-      "sudo apt-get clean && sudo rm -rf /var/lib/apt/lists/*",
-      "sudo fstrim -av || true"
+      "chown -R vagrant:vagrant /home/vagrant/.ssh",
+      "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y hyperv-daemons",
+      "apt-get clean && rm -rf /var/lib/apt/lists/*",
+      "fstrim -av || true"
     ]
   }
 
