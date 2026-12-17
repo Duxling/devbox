@@ -22,10 +22,10 @@ on:
         type: string
         default: ""
       release_tag:
-        description: "Optional GitHub Release tag (defaults to bento-<distro>-v<version>)"
+        description: "GitHub Release tag (defaults to 'boxes')"
         required: false
         type: string
-        default: ""
+        default: "boxes"
 
 permissions:
   contents: write
@@ -79,7 +79,8 @@ jobs:
           fi
 
           BOX_FILE="generic-${DISTRO}-hyperv-${RESOLVED_VERSION}.box"
-          TAG="${RELEASE_TAG:-generic-${DISTRO}-v${RESOLVED_VERSION}}"
+          CHECKSUM_FILE="${BOX_FILE}.sha256"
+          TAG="${RELEASE_TAG:-boxes}"
 
           echo "Downloading ${DOWNLOAD_URL} -> ${BOX_FILE}"
           curl -fSL --retry 3 -o "$BOX_FILE" "$DOWNLOAD_URL"
@@ -91,10 +92,11 @@ jobs:
             exit 1
           fi
 
-          sha256sum "$BOX_FILE" > SHA256SUMS
+          sha256sum "$BOX_FILE" > "$CHECKSUM_FILE"
 
           {
             echo "box_file=${BOX_FILE}"
+            echo "checksum_file=${CHECKSUM_FILE}"
             echo "release_tag=${TAG}"
             echo "resolved_version=${RESOLVED_VERSION}"
             echo "size_bytes=${SIZE_BYTES}"
@@ -104,19 +106,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BOX_FILE: ${{ steps.download.outputs.box_file }}
+          CHECKSUM_FILE: ${{ steps.download.outputs.checksum_file }}
           TAG: ${{ steps.download.outputs.release_tag }}
           DISTRO: ${{ inputs.distro }}
           VERSION: ${{ steps.download.outputs.resolved_version }}
           SIZE_BYTES: ${{ steps.download.outputs.size_bytes }}
         run: |
           set -euo pipefail
-          NOTES="Mirrored Hyper-V box for \`generic/${DISTRO}\` (version \`${VERSION}\`, ${SIZE_BYTES} bytes)."
+          NOTES="Hyper-V Vagrant boxes (latest added: \`generic/${DISTRO}\` \`${VERSION}\`, ${SIZE_BYTES} bytes)."
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$BOX_FILE" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" "$BOX_FILE" "$CHECKSUM_FILE" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "$BOX_FILE" SHA256SUMS \
+            gh release create "$TAG" "$BOX_FILE" "$CHECKSUM_FILE" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "${DISTRO} Hyper-V (${VERSION})" \
+              --title "Hyper-V Vagrant Boxes" \
               --notes "$NOTES"
           fi
