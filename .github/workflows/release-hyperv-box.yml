@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       distro:
-        description: "Base Bento box distro"
+        description: "Base generic box distro (with Hyper-V provider)"
         required: true
         type: choice
-        default: "ubuntu-24.04"
+        default: "ubuntu2204"
         options:
-          - ubuntu-24.04
-          - debian-12
+          - ubuntu2204
+          - debian12
       box_version:
         description: "Optional box version (leave empty for latest Hyper-V version)"
         required: false
@@ -48,7 +48,7 @@ jobs:
             DOWNLOAD_URL="$CUSTOM_BOX_URL"
             RESOLVED_VERSION="${BOX_VERSION:-custom}"
           else
-            API_URL="https://app.vagrantup.com/api/v2/box/bento/${DISTRO}"
+            API_URL="https://app.vagrantup.com/api/v2/box/generic/${DISTRO}"
             METADATA_JSON="$(curl -fsSL "$API_URL")"
 
             if [ -n "$BOX_VERSION" ]; then
@@ -74,12 +74,12 @@ jobs:
           fi
 
           if [ -z "$DOWNLOAD_URL" ] || [ "$DOWNLOAD_URL" = "null" ]; then
-            echo "ERROR: Could not resolve Hyper-V download URL for bento/${DISTRO} (version: ${BOX_VERSION:-latest})."
+            echo "ERROR: Could not resolve Hyper-V download URL for generic/${DISTRO} (version: ${BOX_VERSION:-latest})."
             exit 1
           fi
 
-          BOX_FILE="bento-${DISTRO}-hyperv-${RESOLVED_VERSION}.box"
-          TAG="${RELEASE_TAG:-bento-${DISTRO}-v${RESOLVED_VERSION}}"
+          BOX_FILE="generic-${DISTRO}-hyperv-${RESOLVED_VERSION}.box"
+          TAG="${RELEASE_TAG:-generic-${DISTRO}-v${RESOLVED_VERSION}}"
 
           echo "Downloading ${DOWNLOAD_URL} -> ${BOX_FILE}"
           curl -fSL --retry 3 -o "$BOX_FILE" "$DOWNLOAD_URL"
@@ -110,7 +110,7 @@ jobs:
           SIZE_BYTES: ${{ steps.download.outputs.size_bytes }}
         run: |
           set -euo pipefail
-          NOTES="Mirrored Hyper-V box for \`bento/${DISTRO}\` (version \`${VERSION}\`, ${SIZE_BYTES} bytes)."
+          NOTES="Mirrored Hyper-V box for \`generic/${DISTRO}\` (version \`${VERSION}\`, ${SIZE_BYTES} bytes)."
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$BOX_FILE" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
