@@ -1,3 +1,6 @@
 .vagrant/
 *.box
 SHA256SUMS
+*.sha256
+packer/**/output*/
+packer/**/packer_cache/
